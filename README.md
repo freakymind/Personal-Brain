@@ -238,7 +238,45 @@ What the internet can reach:
 
 Never forward port 7777 on your router. The home address is not encrypted, so use it only on a Wi-Fi network you trust.
 
-ChatGPT can use the same link where your plan allows custom MCP apps. If it does not, use **Copy for ChatGPT**. Microsoft Copilot is not supported.
+### ChatGPT
+
+ChatGPT uses the same private web link as Claude on the web. OpenAI changes these screens often. These steps follow [its help page](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) as of December 2026, and have not been tried with a live ChatGPT account.
+
+**What you need**
+
+- A plan that allows custom MCP servers. OpenAI's help page lists Pro (reading only), Business and Enterprise/Edu (reading and writing). Its pages disagree about Plus, so check whether you have the option in step 3. In a Business workspace, only an admin or owner can add it.
+- A computer. ChatGPT supports this on its website, not in the phone app.
+- The public address from [Claude on the web and phone](#claude-on-the-web-and-phone), steps 1 to 4. The computer or NAS that runs the brain must be on.
+
+**Add it**
+
+1. In Family Brain, open **Connect AI** and choose **Copy link**. It looks like `https://YOUR-ADDRESS.ts.net/b/alex-.../mcp`.
+2. Open https://chatgpt.com/plugins.
+3. Select **+**, then **Add custom MCP server**. If it is missing, look for **Developer mode** in ChatGPT's settings, turn it on and come back.
+4. Type a name, such as `My brain`. Under **Connection**, paste the link as the server URL.
+5. For authentication, choose **OAuth**. If it asks for a client ID or secret, leave them empty, because Family Brain registers ChatGPT by itself.
+6. Tick **I understand and want to continue**, then select **Create as a plugin** and install it.
+7. The Family Brain sign-in page opens. Check that it names your brain and says you return to `chatgpt.com`. Type your brain password.
+8. Choose what ChatGPT can see and change, then choose **Connect**. On Pro, choose **Nothing** under what it can change.
+9. If you kept **Nothing until I choose it**, go back to **Connect AI** in Family Brain, choose **Change** next to ChatGPT, tick its folders and save. Until you do, ChatGPT finds no notes.
+
+**Use it**
+
+Start a new chat, type `@`, pick `My brain`, and ask something like "What am I working on at the moment?" Pick it again with `@` in later messages that need your notes.
+
+**If it does not work**
+
+| What you see | What to do |
+|---|---|
+| ChatGPT cannot reach the server | Check that the link ends in `/mcp`, the NAS is on and Tailscale Funnel is running. Do not use the `http://` home address |
+| "Too many wrong attempts" | Wait five minutes, then try again |
+| It connects but finds nothing | Do step 9 |
+| It cannot save | Your plan may only allow reading, or the access is set to **Nothing** |
+| It worked before, and now asks you to sign in | Someone chose **Make a new link** or **Disconnect**. Add it again |
+
+If your plan has no custom MCP option, choose **Copy for ChatGPT** in Family Brain, tick your notes and paste the text into a chat. That works on every plan, including the phone app.
+
+Microsoft Copilot is not supported.
 
 ### Local models
 
