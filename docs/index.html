@@ -127,8 +127,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--soft)}
   <div class="tour">
     <div class="stop"><div><h3>Write notes and link them</h3><p>Notes sit in folders and link to each other with <code>[[a title]]</code>. Each one lists the notes that point back to it, and keeps up to ten older versions.</p></div>
       <img class="shot" src="screenshots/note.webp" width="2560" height="1600" alt="A note called Lisbon in May with a to-do list and links to other notes"></div>
+    <div class="stop"><div><h3>Turn documents into notes</h3><p>Import PDFs, scans, photos, Word, Excel and PowerPoint files. Your browser reads them and keeps only the text. Then ask Claude to turn them into short linked notes for you to approve.</p></div>
+      <img class="shot" loading="lazy" src="screenshots/organise.webp" width="2560" height="1600" alt="Organise page with two documents waiting and a request to copy into Claude"></div>
     <div class="stop"><div><h3>Give each app its own limits</h3><p>Every AI app gets its own key. Change what it sees, pause it, or disconnect it whenever you like. Claude on the web and phone can use a private link instead.</p></div>
-      <img class="shot" loading="lazy" src="screenshots/connect-ai.webp" width="2560" height="1600" alt="Connect AI page: Claude Desktop sees 6 of 13 notes and a local model has read-only access"></div>
+      <img class="shot" loading="lazy" src="screenshots/connect-ai.webp" width="2560" height="1600" alt="Connect AI page: Claude Desktop sees 11 of 15 notes and a local model has read-only access"></div>
     <div class="stop"><div><h3>Approve what it writes</h3><p>Suggestions wait on the Review page. Edit the wording, approve it or decline it. Your note stays as it was until you do.</p></div>
       <img class="shot" loading="lazy" src="screenshots/review.webp" width="2560" height="1600" alt="Review page showing a suggested addition to a note, with Approve and Decline buttons"></div>
     <div class="stop"><div><h3>One home, separate brains</h3><p>Each person has their own password and their own encryption key. Opening one brain does not open another.</p></div>
@@ -212,7 +214,7 @@ sh start.sh</code></pre>
   <p>For a Synology NAS, follow the <a href="https://github.com/freakymind/Personal-Brain#install-on-a-synology-nas">steps in the README</a>.</p>
 </div></section>
 </main>
-<footer><div class="in">Family Brain 2.1. Apache 2.0 licence.</div></footer>
+<footer><div class="in">Family Brain 2.2. Apache 2.0 licence.</div></footer>
 <script>
 const N=[['Travel','Lisbon in May','Booked the flat in Alfama. Tram 28 early.'],['Travel','Packing list','Light jackets, plug adaptors, swimming things.'],['People','Nina','Lived in Lisbon for six years.'],['People','Ravi','Learning the cello. Prefers mornings.'],['Home','Boiler','Serviced every September.'],['Home','Garden plan','Tulip bulbs in October.'],['Work','Museum site','Launch before the summer show.']];
 const f=document.getElementById('ctl'),list=document.getElementById('notes'),count=document.getElementById('count');

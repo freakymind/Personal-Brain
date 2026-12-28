@@ -1,4 +1,4 @@
-# Family Brain 2.1
+# Family Brain 2.2
 
 Private notes for each person in a home, kept on your own computer or NAS. Each person has a separate brain with its own password. AI apps can read only what that person allows.
 
@@ -9,7 +9,8 @@ Private notes for each person in a home, kept on your own computer or NAS. Each 
 The tour is `docs/index.html`. The link works once GitHub Pages is on: **Settings > Pages**, branch `main`, folder `/docs`.
 
 - **Notes:** folders, tags, links between notes, search, a map, older versions and a bin
-- **Import:** PDF, Word (.docx), Markdown, text and JSON
+- **Import:** PDF (including scans and password-protected files), Word, Excel, PowerPoint, JPG and PNG photos, CSV, Markdown and text
+- **Organise:** Claude, or another connected AI app, turns your documents into short linked notes for you to approve
 - **Connect AI:** Claude Desktop and other apps that support MCP, plus a REST API
 - **Web links:** an optional private link for each brain, for Claude on the web and phone
 - **You decide:** choose the folders or notes each app sees, approve its changes, or pause it
@@ -19,7 +20,7 @@ It needs Node.js 20 or later and nothing else.
 
 > This is a home project. It has not had an independent security review. Do not keep passwords, bank details, ID numbers or confidential work documents in it.
 
-**Contents:** [Screens](#screens) | [Architecture](#architecture) | [Install on one computer](#install-on-one-computer) | [Install on a Synology NAS](#install-on-a-synology-nas) | [Connect an AI app](#connect-an-ai-app) | [Back up](#back-up) | [Security](#security) | [Settings](#settings) | [Test](#test)
+**Contents:** [Screens](#screens) | [Architecture](#architecture) | [Install on one computer](#install-on-one-computer) | [Install on a Synology NAS](#install-on-a-synology-nas) | [Import and organise](#import-and-organise) | [Connect an AI app](#connect-an-ai-app) | [Back up](#back-up) | [Security](#security) | [Settings](#settings) | [Test](#test)
 
 ## Screens
 
@@ -30,6 +31,10 @@ It needs Node.js 20 or later and nothing else.
 | Each brain has its own password | See how notes link together |
 |---|---|
 | ![Sign-in page with three brains](docs/screenshots/sign-in.webp) | ![Map of linked notes](docs/screenshots/map.webp) |
+
+| Turn documents into linked notes | On a phone, in dark mode |
+|---|---|
+| ![Organise page with two documents waiting](docs/screenshots/organise.webp) | <img src="docs/screenshots/phone.webp" width="260" alt="Family Brain on a phone"> |
 
 The people and notes in these pictures are made up.
 
@@ -81,6 +86,7 @@ If the brain and Claude Desktop are on the same computer, `brain.js mcp` opens t
 | `brain.js` | The whole server: encryption, notes, access rules, approvals, MCP, OAuth sign-in, REST API and command line |
 | `ui.html` | The whole web page. It also reads imported files in the browser, so only their text reaches the brain |
 | `vendor/pdfjs` | Mozilla's PDF.js, used by the page to read PDFs |
+| `vendor/ocr` | Tesseract.js, used by the page to read English text in scans and photos |
 | `start.sh`, `Start-Brain.bat` | Start it for one computer |
 | `start-nas.sh` | Starts it for the home network, locked to its own folder by Node's permission flag |
 | `test/test.js` | Tests that run the real server against a throwaway data folder |
@@ -138,13 +144,27 @@ sequenceDiagram
 
 If the note changed in the meantime, the approval is refused and you are asked to look again.
 
+### How documents become notes
+
+```mermaid
+flowchart LR
+  file["PDF, scan, photo, Word,<br/>Excel, PowerPoint"] --> read["Your browser reads it<br/>and hides common ID numbers"]
+  read -- text only --> doc["Saved with the tag<br/>imported"]
+  doc --> wait["Waiting on Organise"]
+  wait --> ai["Your AI app reads it<br/>and suggests linked notes"]
+  ai --> rev["You approve on Review"]
+  rev --> done["A note links to the document,<br/>so it leaves the list"]
+```
+
+Files are read in the browser, with nothing sent to an outside service. The AI step is separate: whatever the AI app reads goes to its provider.
+
 ### MCP tools
 
 | Tool | What it does | Needs |
 |---|---|---|
-| `brain_overview` | Profile, folders, recent notes and notes due for review | Any key |
+| `brain_overview` | Profile, folders, recent notes, notes due for review and documents waiting to be organised | Any key |
 | `search` | Finds notes by keyword | Any key |
-| `fetch` | Reads one note | Any key |
+| `fetch` | Reads one note, in parts of 40,000 characters if it is long | Any key |
 | `save_note` | Creates, adds to or replaces a note, or suggests it | Suggest or save |
 | `mark_reviewed` | Marks a note as still right | Save |
 
@@ -208,6 +228,12 @@ Everyone on your home Wi-Fi can then open their own brain. Tested on a DS124 wit
 7. Add the other people under **More**. Ask each of them to set a password the same day.
 
 `start-nas.sh` locks the app to its own folder, so it cannot read, change or delete anything else on the NAS. Other NAS makes and home servers should work the same way if they have Node.js 20 or later, but have not been tested.
+
+## Import and organise
+
+Import reads files in your browser and keeps only their text, so keep your originals. Scans and photos are read with English text recognition, so check names, dates and numbers. It can hide common UK bank, card, NHS, National Insurance and ID numbers, but it will not catch every one. Older .doc, .xls and iPhone HEIC files must be saved in a newer format first.
+
+Family Brain has no AI of its own. To turn documents into knowledge, connect Claude, choose **Organise**, and copy the request into a Claude chat. A document leaves the Organise list when a note links to it.
 
 ## Connect an AI app
 
@@ -317,4 +343,4 @@ Environment variables: `BRAIN_HOST` (default 127.0.0.1, this device only), `BRAI
 
 ## Licence
 
-Apache 2.0, see `LICENSE`. PDF reading uses Mozilla's PDF.js 4.10.38, also Apache 2.0, in `vendor/pdfjs`.
+Apache 2.0, see `LICENSE`. PDF reading uses Mozilla's PDF.js 4.10.38 (Apache 2.0) in `vendor/pdfjs`. Text recognition uses Tesseract.js 5.1.1 (Apache 2.0) and its English data (MIT package) in `vendor/ocr`.

@@ -78,6 +78,12 @@ const tool = async (tok, name, a) => (await rpc(tok, 'tools/call', { name, argum
       const h = (await tool(tok, 'search', { query: 'secretword' })).structuredContent.results[0]; assert.equal(h.id, id); assert.match((await tool(tok, 'fetch', { id })).structuredContent.text, /v2/);
       assert.equal((await tool(tok, 'save_note', { title: 'Zebra plan', content: 'no consent', user_confirmed: false })).structuredContent.saved, false); assert.ok(!(await tool(tok, 'fetch', { id })).structuredContent.text.includes('no consent'));
       assert.equal((await tool(tok, 'save_note', { title: 'zebra plan', content: 'added line', user_confirmed: true })).structuredContent.action, 'added to'); assert.match((await tool(tok, 'fetch', { id })).structuredContent.text, /v2[\s\S]*added line/); });
+    await t('imported documents wait to be organised until a note links to them', async () => {
+      const mk = async x => (await call('POST', '/api/notes', x, ck.alex)).j, big = await mk({ title: 'My CV', content: 'a'.repeat(40000) + 'TAIL', tags: ['imported'], folder: 'Career' });
+      const N = async () => (await call('GET', '/api/notes', null, ck.alex)).j.organise; assert.deepEqual(await N(), [big.id]);
+      const o = (await tool(tok, 'brain_overview')).structuredContent; assert.equal(o.documents_to_organise[0].title, 'My CV'); assert.match(o.how_to_organise, /Source: \[\[/); assert.equal((await tool(ro, 'brain_overview')).structuredContent.documents_to_organise, undefined);
+      const f = (await tool(tok, 'fetch', { id: big.id })).structuredContent; assert.equal(f.parts, 2); assert.ok(!f.text.includes('TAIL')); assert.equal((await tool(tok, 'fetch', { id: big.id, part: 2 })).structuredContent.text, 'TAIL');
+      await tool(tok, 'save_note', { title: 'Career', content: 'Facts. Source: [[My CV]]', folder: 'Career', user_confirmed: true }); assert.deepEqual(await N(), []); });
     await t('due notes are listed', async () => { await call('PUT', '/api/notes/' + id, { reviewDays: 0 }, ck.alex); assert.equal((await call('GET', '/api/notes', null, ck.alex)).j.due.length, 0); });
     await t('OAuth: full sign-in, code used once, wrong verifier and return address refused', async () => {
       const L = new URL((await call('GET', '/api/connections', null, ck.alex)).j.webLink).pathname.replace(/\/mcp$/, ''), M = new URL((await call('GET', '/api/connections', null, ck.maya)).j.webLink).pathname.replace(/\/mcp$/, ''); assert.match(L, /^\/b\/alex-[0-9a-f]{20}$/);
