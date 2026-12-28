@@ -1,0 +1,8 @@
+# Your notes, keys and logs. Never commit these.
+data/
+log/
+*.tmp
+
+# Optional private copy of Node.js for Windows
+node/
+node_modules/

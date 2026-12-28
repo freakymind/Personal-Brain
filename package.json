@@ -1,0 +1,17 @@
+{
+  "name": "family-brain",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Private, encrypted notes for each person in a family, with controlled access for AI apps over MCP",
+  "license": "Apache-2.0",
+  "bin": {
+    "family-brain": "brain.js"
+  },
+  "scripts": {
+    "start": "node brain.js",
+    "test": "node test/test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

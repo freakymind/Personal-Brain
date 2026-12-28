@@ -1,0 +1,280 @@
+# Family Brain 2.1
+
+Private notes for each person in a home, kept on your own computer or NAS. Each person has a separate brain with its own password. AI apps can read only what that person allows.
+
+![A note in Family Brain, with folders on the left](docs/screenshots/note.webp)
+
+**See it:** open [`docs/index.html`](docs/index.html) in a browser for the visual tour.
+
+- **Notes:** folders, tags, links between notes, search, a map, older versions and a bin
+- **Import:** PDF, Word (.docx), Markdown, text and JSON
+- **Connect AI:** Claude Desktop and other apps that support MCP, plus a REST API
+- **Web links:** an optional private link for each brain, for Claude on the web and phone
+- **You decide:** choose the folders or notes each app sees, approve its changes, or pause it
+- **Copy for ChatGPT:** choose notes and copy them as text, for apps that cannot connect
+
+It needs Node.js 20 or later and nothing else.
+
+> This is a home project. It has not had an independent security review. Do not keep passwords, bank details, ID numbers or confidential work documents in it.
+
+**Contents:** [Screens](#screens) | [Architecture](#architecture) | [Install on one computer](#install-on-one-computer) | [Install on a Synology NAS](#install-on-a-synology-nas) | [Connect an AI app](#connect-an-ai-app) | [Back up](#back-up) | [Security](#security) | [Settings](#settings) | [Test](#test)
+
+## Screens
+
+| Choose what each app sees | Approve what it wants to change |
+|---|---|
+| ![Connect AI page listing two connected apps and their limits](docs/screenshots/connect-ai.webp) | ![Review page with a suggested change waiting](docs/screenshots/review.webp) |
+
+| Each brain has its own password | See how notes link together |
+|---|---|
+| ![Sign-in page with three brains](docs/screenshots/sign-in.webp) | ![Map of linked notes](docs/screenshots/map.webp) |
+
+The people and notes in these pictures are made up.
+
+## Architecture
+
+Family Brain is one Node.js program with no npm packages. `brain.js` serves the web page, the REST API and MCP, and stores each note as an encrypted file. There is no database and no cloud service.
+
+```mermaid
+flowchart LR
+  subgraph home["At home"]
+    browser["Browser<br/>phone, tablet, PC"]
+    desktop["Claude Desktop, LM Studio"]
+    relay["brain.js mcp<br/>on the PC"]
+    script["Scripts"]
+  end
+  subgraph net["Internet, optional"]
+    cloud["Claude on web and phone"]
+    funnel["Tailscale Funnel<br/>HTTPS"]
+  end
+  subgraph app["brain.js on your computer or NAS, port 7777"]
+    gate{"Address check"}
+    ui["Web page<br/>password and session"]
+    api["REST API<br/>/api"]
+    mcp["MCP<br/>/mcp"]
+    oauth["Sign-in for web links<br/>OAuth with PKCE"]
+    rules["Access rules<br/>scope, mode, pause"]
+    crypt["AES-256-GCM"]
+  end
+  files[("data folder<br/>encrypted files")]
+
+  browser --> gate
+  desktop -- stdio --> relay --> gate
+  script --> gate
+  cloud --> funnel --> gate
+  gate --> ui --> api
+  gate --> mcp
+  gate --> oauth --> mcp
+  api --> rules
+  mcp --> rules
+  rules --> crypt --> files
+```
+
+If the brain and Claude Desktop are on the same computer, `brain.js mcp` opens the data folder directly instead of going through port 7777.
+
+### Parts
+
+| File | What it does |
+|---|---|
+| `brain.js` | The whole server: encryption, notes, access rules, approvals, MCP, OAuth sign-in, REST API and command line |
+| `ui.html` | The whole web page. It also reads imported files in the browser, so only their text reaches the brain |
+| `vendor/pdfjs` | Mozilla's PDF.js, used by the page to read PDFs |
+| `start.sh`, `Start-Brain.bat` | Start it for one computer |
+| `start-nas.sh` | Starts it for the home network, locked to its own folder by Node's permission flag |
+| `test/test.js` | Tests that run the real server against a throwaway data folder |
+| `docs/` | The visual tour and its pictures |
+
+### Who can reach what
+
+Every request is sorted by the address it used before anything else happens.
+
+| Came from | Can reach |
+|---|---|
+| This computer | Everything, with a password or key |
+| Home network (only if `BRAIN_HOST` allows it) | Everything, with a password or key |
+| The public address, or anything forwarded to it by a tunnel | Web links only: `/b/<random link>/mcp` and its sign-in. Never the page or the REST API |
+| Any other address | Refused |
+
+### How the keys fit together
+
+Each brain has one random 256-bit key that encrypts its notes. The key is never stored as it is. The disk holds separately locked copies of it, one for each way in.
+
+```mermaid
+flowchart TD
+  pw["Password"] -- scrypt --> box1["Locked copy 1"]
+  rec["Recovery key"] -- HKDF --> box2["Locked copy 2"]
+  tok["Connection key, one per AI app"] -- HKDF --> box3["Locked copy 3 onwards"]
+  box1 --> key(("Brain key"))
+  box2 --> key
+  box3 --> key
+  key --> notes["Notes and older versions"]
+  key --> pend["Suggestions"]
+  key --> acl["What each app may see and change"]
+```
+
+- Changing the password re-locks one copy. Notes are not rewritten, and connected apps keep working.
+- Disconnecting an app deletes its locked copy, so its key opens nothing.
+- Each encrypted item is tied to its brain and its id, so files cannot be swapped around unnoticed.
+
+### What happens when an AI app suggests a change
+
+```mermaid
+sequenceDiagram
+  participant P as You
+  participant A as AI app
+  participant B as Family Brain
+  A->>B: brain_overview, search, fetch
+  B-->>A: Only notes in its scope
+  A->>P: Shall I update your brain with this?
+  P->>A: Yes
+  A->>B: save_note
+  B->>B: Hold it, encrypted, in pending
+  B-->>A: Waiting for approval
+  P->>B: Open Review, edit if needed, approve
+  B->>B: Save, and keep the old text in Older versions
+```
+
+If the note changed in the meantime, the approval is refused and you are asked to look again.
+
+### MCP tools
+
+| Tool | What it does | Needs |
+|---|---|---|
+| `brain_overview` | Profile, folders, recent notes and notes due for review | Any key |
+| `search` | Finds notes by keyword | Any key |
+| `fetch` | Reads one note | Any key |
+| `save_note` | Creates, adds to or replaces a note, or suggests it | Suggest or save |
+| `mark_reviewed` | Marks a note as still right | Save |
+
+### REST API
+
+Send `Authorization: Bearer <key>`. The running app describes the main calls at `/openapi.json`.
+
+| Call | What it does |
+|---|---|
+| `GET /api/context?q=` | Notes about a question, ready to paste into a prompt |
+| `GET /api/search?q=` | Search |
+| `GET /api/notes`, `GET /api/notes/{id}` | List and read |
+| `POST /api/notes`, `PUT /api/notes/{id}`, `DELETE /api/notes/{id}` | Create, change, move to bin. Save keys only |
+
+The "yes in the chat" step exists only in MCP. A **save** key used through the REST API writes straight away, within its scope.
+
+### Data folder
+
+```text
+data/
+  people.json          names (not encrypted)
+  settings.json        public address, if set
+  clients.json         AI apps that have used a web link
+  alex/
+    vault.json         locked copies of the brain key, app names and dates
+    notes/<id>.enc     one encrypted file per note, with up to 10 older versions
+    pending/<id>.enc   suggestions waiting for approval
+```
+
+`.gitignore` leaves out `data/` and `log/`, so your notes do not end up in Git.
+
+### Limits by design
+
+- Search opens and reads every note each time. That keeps no readable index on disk, and suits a home-sized brain rather than a very large one.
+- It is one program with one live copy of the data. Two copies do not sync.
+- Signed-in sessions live in memory and end after 15 minutes without use, or when the app restarts.
+- Up to 12 brains, 50 connected apps for each brain, and 200 waiting suggestions.
+
+## Install on one computer
+
+1. Install Node.js (LTS) from https://nodejs.org.
+2. On GitHub choose **Code > Download ZIP**, then unzip it somewhere permanent.
+3. **Windows:** double-click `Start-Brain.bat`. **Mac or Linux:** run `sh start.sh`.
+4. In the page that opens, add your name, set a password and save the recovery key.
+
+Only this computer can open it. Keep the window open while you use it.
+
+## Install on a Synology NAS
+
+Everyone on your home Wi-Fi can then open their own brain. Tested on a DS124 with DSM 7.2.
+
+1. In **Package Center**, install **Node.js v20** (or v22).
+2. In **Control Panel > Shared Folder**, create a folder called `FamilyBrain`. Give access only to your administrator account.
+3. In **File Station**, upload the contents of this folder into it, including the `vendor` folder.
+4. In **Control Panel > Task Scheduler**, choose **Create > Triggered Task > User-defined script**. Set the event to **Boot-up** and the user to your own account, not root. Use this script, changing `volume1` if your folder is on another volume:
+
+   `sh /volume1/FamilyBrain/start-nas.sh`
+
+5. Select the task and choose **Run**. Choosing **Run** again later restarts the app.
+6. On any device at home, open `http://YOUR-NAS-ADDRESS:7777`. Add your name and set a password straight away. Until then, anyone on your Wi-Fi could.
+7. Add the other people under **More**. Ask each of them to set a password the same day.
+
+`start-nas.sh` locks the app to its own folder, so it cannot read, change or delete anything else on the NAS. Other NAS makes and home servers should work the same way if they have Node.js 20 or later, but have not been tested.
+
+## Connect an AI app
+
+Open your brain, choose **Connect AI**, and make one key for each app. You choose:
+
+| Choice | Options |
+|---|---|
+| What it can see | Chosen folders and notes, or the whole brain. A ticked folder includes notes added to it later |
+| What it can change | Suggest changes for you to approve, nothing, or save after you say yes in the chat |
+
+You can change, pause or disconnect a key at any time. The page then shows the exact steps and settings for Claude Desktop. If the brain runs on a NAS, Claude Desktop also needs Node.js and a copy of `brain.js` on the PC. The page has a download link.
+
+Suggested changes wait on the **Review** page. "Save after I say yes in the chat" relies on the AI following its instructions, so choose approval if you want certainty.
+
+### Claude on the web and phone
+
+Claude's website connects from its own servers, so the brain needs a public HTTPS address on port 443. The phone app uses the connectors you add on the website. One free way to get an address, without opening your router, is Tailscale Funnel. These steps are not yet tested on every NAS.
+
+1. Install **Tailscale** from Package Center, open it and sign in. You need a Tailscale account.
+2. In **Task Scheduler**, create a triggered task with the user **root** and **Enabled** unticked, then run it once: `/var/packages/Tailscale/target/bin/tailscale funnel --bg 7777 > /volume1/FamilyBrain/log/funnel.log 2>&1`
+3. Open `log/funnel.log`. The first time it holds a link where you approve Funnel. Approve it, then run the task again. The log then shows your `https://...ts.net` address.
+4. In Family Brain, choose **More**, paste the address under **Public address for web links** and save it.
+5. Each person opens **Connect AI** and copies their own link into https://claude.ai/customize/connectors.
+
+What the internet can reach:
+
+- Only the web links, and only for connecting an AI app. The page with your notes never opens from the internet.
+- Each link has a long random part and still needs that brain's password. Five wrong passwords block internet sign-in to that brain for five minutes, without blocking you at home.
+- To switch it all off, clear the address under **More**, and run `tailscale funnel reset` on the NAS.
+
+Never forward port 7777 on your router. The home address is not encrypted, so use it only on a Wi-Fi network you trust.
+
+ChatGPT can use the same link where your plan allows custom MCP apps. If it does not, use **Copy for ChatGPT**. Microsoft Copilot is not supported.
+
+### Local models
+
+Ollama, on the computer that holds the brain: `node brain.js ask "question"`, with `BRAIN_TOKEN` set to a key and `OLLAMA_MODEL` to the model name. LM Studio and other MCP apps use the same settings as Claude Desktop.
+
+## Back up
+
+Stop the app and copy the `data` folder. The notes in it stay encrypted. Use one live copy, because two copies edited separately are not merged.
+
+To export readable Markdown for Obsidian, set `BRAIN_TOKEN` to a key and run `node brain.js export NEW-FOLDER`. Exported files are not encrypted.
+
+## Update from version 1
+
+1. Copy the `data` folder somewhere safe.
+2. Replace every program file, and leave `data` alone.
+3. Restart the app.
+
+Passwords, notes and existing keys keep working. Old keys keep the access they had, which is the whole brain. Limit them under **Connect AI > Change**.
+
+## Security
+
+- Notes, folder names, suggestions and access choices are encrypted with AES-256-GCM. Each brain has its own key, protected by its password (scrypt).
+- People's names, app names, dates and the number of notes are not encrypted.
+- If someone loses both the password and the recovery key, nobody can recover the notes.
+- A connection key works without the password, within the limits you set. Claude Desktop keeps it in its settings file. Disconnect it if a device is lost.
+- Whatever an AI app reads is sent to that app's provider, unless the model runs on your own computer. Pausing or disconnecting does not remove what it has already read.
+- Whoever controls the device could change this program. Run it only on devices you trust.
+
+## Settings
+
+Environment variables: `BRAIN_HOST` (default 127.0.0.1, this device only), `BRAIN_PORT` (7777), `BRAIN_DATA`, `BRAIN_PUBLIC_URL` (instead of the address under More), and `BRAIN_PEOPLE` (a fixed, comma-separated list of names instead of the ones added on the page).
+
+## Test
+
+`node test/test.js`
+
+## Licence
+
+Apache 2.0, see `LICENSE`. PDF reading uses Mozilla's PDF.js 4.10.38, also Apache 2.0, in `vendor/pdfjs`.
