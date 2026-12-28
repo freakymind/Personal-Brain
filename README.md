@@ -4,7 +4,9 @@ Private notes for each person in a home, kept on your own computer or NAS. Each 
 
 ![A note in Family Brain, with folders on the left](docs/screenshots/note.webp)
 
-**See it:** open [`docs/index.html`](docs/index.html) in a browser for the visual tour.
+**[See the visual tour](https://freakymind.github.io/Personal-Brain/)**
+
+The tour is `docs/index.html`. The link works once GitHub Pages is on: **Settings > Pages**, branch `main`, folder `/docs`.
 
 - **Notes:** folders, tags, links between notes, search, a map, older versions and a bin
 - **Import:** PDF, Word (.docx), Markdown, text and JSON
