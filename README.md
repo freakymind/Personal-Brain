@@ -1,4 +1,4 @@
-# Family Brain 2.2
+# Family Brain 2.3
 
 Private notes for each person in a home, kept on your own computer or NAS. Each person has a separate brain with its own password. AI apps can read only what that person allows.
 
@@ -9,6 +9,8 @@ Private notes for each person in a home, kept on your own computer or NAS. Each 
 - **Notes:** folders, tags, links between notes, search, a map, older versions and a bin
 - **Import:** PDF (including scans and password-protected files), Word, Excel, PowerPoint, JPG and PNG photos, CSV, Markdown and text
 - **Organise:** Claude, or another connected AI app, turns your documents into short linked notes for you to approve
+- **Finance:** your bank and card statements become charts of spending, income, categories and balances
+- **Health:** your test reports, prescriptions and appointments become trends against the range printed on each report
 - **Connect AI:** Claude Desktop and other apps that support MCP, plus a REST API
 - **Web links:** an optional private link for each brain, for Claude on the web and phone
 - **You decide:** choose the folders or notes each app sees, approve its changes, or pause it
@@ -16,9 +18,9 @@ Private notes for each person in a home, kept on your own computer or NAS. Each 
 
 It needs Node.js 20 or later and nothing else.
 
-> This is a home project. It has not had an independent security review. Do not keep passwords, bank details, ID numbers or confidential work documents in it.
+> This is a home project. It has not had an independent security review. Do not keep passwords, full account or card numbers, ID numbers or confidential work documents in it.
 
-**Contents:** [Screens](#screens) | [Architecture](#architecture) | [Install on one computer](#install-on-one-computer) | [Install on a Synology NAS](#install-on-a-synology-nas) | [Import and organise](#import-and-organise) | [Connect an AI app](#connect-an-ai-app) | [Back up](#back-up) | [Security](#security) | [Settings](#settings) | [Test](#test)
+**Contents:** [Screens](#screens) | [Architecture](#architecture) | [Install on one computer](#install-on-one-computer) | [Install on a Synology NAS](#install-on-a-synology-nas) | [Import and organise](#import-and-organise) | [Finance and health](#finance-and-health) | [Connect an AI app](#connect-an-ai-app) | [Back up](#back-up) | [Security](#security) | [Settings](#settings) | [Test](#test)
 
 ## Screens
 
@@ -29,6 +31,10 @@ It needs Node.js 20 or later and nothing else.
 | Each brain has its own password | See how notes link together |
 |---|---|
 | ![Sign-in page with three brains](docs/screenshots/sign-in.webp) | ![Map of linked notes](docs/screenshots/map.webp) |
+
+| Where the money goes | How test results change |
+|---|---|
+| ![Finance page with charts of income, spending and categories](docs/screenshots/finance.webp) | ![Health page with a trend for each test result](docs/screenshots/health.webp) |
 
 | Turn documents into linked notes | On a phone, in dark mode |
 |---|---|
@@ -83,6 +89,7 @@ If the brain and Claude Desktop are on the same computer, `brain.js mcp` opens t
 |---|---|
 | `brain.js` | The whole server: encryption, notes, access rules, approvals, MCP, OAuth sign-in, REST API and command line |
 | `ui.html` | The whole web page. It also reads imported files in the browser, so only their text reaches the brain |
+| `dashboards.js` | The Finance and Health pages and their charts, drawn without a chart library |
 | `vendor/pdfjs` | Mozilla's PDF.js, used by the page to read PDFs |
 | `vendor/ocr` | Tesseract.js, used by the page to read English text in scans and photos |
 | `start.sh`, `Start-Brain.bat` | Start it for one computer |
@@ -165,6 +172,9 @@ Files are read in the browser, with nothing sent to an outside service. The AI s
 | `fetch` | Reads one note, in parts of 40,000 characters if it is long | Any key |
 | `save_note` | Creates, adds to or replaces a note, or suggests it | Suggest or save |
 | `mark_reviewed` | Marks a note as still right | Save |
+| `finance_summary`, `health_summary` | Exact totals and trends from every document it may see | Any key |
+| `update_finance`, `update_health` | Lists documents that have not been read yet, with the rules for reading them | Suggest or save |
+| `save_finance`, `save_health` | Sends the rows read from one document | Suggest or save |
 
 ### REST API
 
@@ -174,6 +184,7 @@ Send `Authorization: Bearer <key>`. The running app describes the main calls at 
 |---|---|
 | `GET /api/context?q=` | Notes about a question, ready to paste into a prompt |
 | `GET /api/search?q=` | Search |
+| `GET /api/summary/finance`, `GET /api/summary/health` | Totals and trends, within the key's scope |
 | `GET /api/notes`, `GET /api/notes/{id}` | List and read |
 | `POST /api/notes`, `PUT /api/notes/{id}`, `DELETE /api/notes/{id}` | Create, change, move to bin. Save keys only |
 
@@ -189,6 +200,7 @@ data/
   alex/
     vault.json         locked copies of the brain key, app names and dates
     notes/<id>.enc     one encrypted file per note, with up to 10 older versions
+    records/<id>.enc   numbers read from one statement or medical document
     pending/<id>.enc   suggestions waiting for approval
 ```
 
@@ -232,6 +244,38 @@ Everyone on your home Wi-Fi can then open their own brain. Tested on a DS124 wit
 Import reads files in your browser and keeps only their text, so keep your originals. Scans and photos are read with English text recognition, so check names, dates and numbers. It can hide common UK bank, card, NHS, National Insurance and ID numbers, but it will not catch every one. Older .doc, .xls and iPhone HEIC files must be saved in a newer format first.
 
 Family Brain has no AI of its own. To turn documents into knowledge, connect Claude, choose **Organise**, and copy the request into a Claude chat. A document leaves the Organise list when a note links to it.
+
+## Finance and health
+
+Every brain has a **Finance** and a **Health** page. Both work the same way:
+
+1. Choose **Add statements** or **Add documents**. Finance takes bank, card, savings and loan statements, for one month or several. Health takes test reports, prescriptions, letters and screenshots of appointments.
+2. Say **"Update finance"** or **"Update health"** to any connected AI app. It reads each new document and sends back the numbers.
+3. Check them on **Review**, correct anything that is wrong, and approve. Only approved numbers count.
+
+With an app that is allowed to save after your yes in the chat, step 3 is skipped.
+
+**How the finance numbers are kept right**
+
+- The AI only copies out the lines. Family Brain does the adding up, so totals cover every statement.
+- Opening balance plus transactions must equal the closing balance. If not, the AI is told to look again, and you see how much it is out by.
+- Overlapping statements are fine. A line on two statements of the same account is counted once, as long as the account has the same name on both.
+- Money moved between your own accounts, such as paying a card bill, is left out of spending and income.
+- A month that your statements do not fully cover is marked with *, and missing months are listed.
+- Change a category with **Correct**, and the AI is shown your choice next time.
+- Currencies are never mixed or converted.
+
+**How the health trends work**
+
+- The normal range is the one printed on your report. Family Brain and the AI never supply one.
+- Each trend compares your last two readings with the latest printed range, such as "back in range" or "further from range". The same test in two different units is kept as two measurements.
+- It shows what your documents say. It is not medical advice.
+
+Check scans and photos with care, because a misread digit looks like a real result.
+
+**Keep it at home with a local model.** On the computer that holds the brain, set `BRAIN_TOKEN` to a key that may suggest changes and `OLLAMA_MODEL` to your model, then run `node brain.js update finance` or `node brain.js update health`. The results always wait on Review. Small models make more mistakes, so look at whether each statement adds up.
+
+If an AI app was connected before version 2.3, it may not see the new tools until you reconnect it or refresh its tools. ChatGPT plans that only allow reading can answer questions from these pages but cannot process new documents.
 
 ## Connect an AI app
 
@@ -306,7 +350,7 @@ Microsoft Copilot is not supported.
 
 ### Local models
 
-Ollama, on the computer that holds the brain: `node brain.js ask "question"`, with `BRAIN_TOKEN` set to a key and `OLLAMA_MODEL` to the model name. LM Studio and other MCP apps use the same settings as Claude Desktop.
+Ollama, on the computer that holds the brain: `node brain.js ask "question"`, with `BRAIN_TOKEN` set to a key and `OLLAMA_MODEL` to the model name. It can also [read statements and medical documents](#finance-and-health). LM Studio and other MCP apps use the same settings as Claude Desktop.
 
 ## Back up
 
