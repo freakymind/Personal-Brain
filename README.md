@@ -1,4 +1,4 @@
-# Family Brain 2.3
+# Family Brain 2.4
 
 Private notes for each person in a home, kept on your own computer or NAS. Each person has a separate brain with its own password. AI apps can read only what that person allows.
 
@@ -11,6 +11,7 @@ Private notes for each person in a home, kept on your own computer or NAS. Each 
 - **Organise:** Claude, or another connected AI app, turns your documents into short linked notes for you to approve
 - **Finance:** your bank and card statements become charts of spending, income, categories and balances
 - **Health:** your test reports, prescriptions and appointments become trends against the range printed on each report
+- **Sub-brains:** up to three separate brains inside each brain, for example for a business or a parent's care
 - **Connect AI:** Claude Desktop and other apps that support MCP, plus a REST API
 - **Web links:** an optional private link for each brain, for Claude on the web and phone
 - **You decide:** choose the folders or notes each app sees, approve its changes, or pause it
@@ -20,7 +21,7 @@ It needs Node.js 20 or later and nothing else.
 
 > This is a home project. It has not had an independent security review. Do not keep passwords, full account or card numbers, ID numbers or confidential work documents in it.
 
-**Contents:** [Screens](#screens) | [Architecture](#architecture) | [Install on one computer](#install-on-one-computer) | [Install on a Synology NAS](#install-on-a-synology-nas) | [Import and organise](#import-and-organise) | [Finance and health](#finance-and-health) | [Connect an AI app](#connect-an-ai-app) | [Back up](#back-up) | [Security](#security) | [Settings](#settings) | [Test](#test)
+**Contents:** [Screens](#screens) | [Architecture](#architecture) | [Install on one computer](#install-on-one-computer) | [Install on a Synology NAS](#install-on-a-synology-nas) | [Import and organise](#import-and-organise) | [Finance and health](#finance-and-health) | [Sub-brains](#sub-brains) | [Connect an AI app](#connect-an-ai-app) | [Back up](#back-up) | [Security](#security) | [Settings](#settings) | [Test](#test)
 
 ## Screens
 
@@ -128,6 +129,7 @@ flowchart TD
 - Changing the password re-locks one copy. Notes are not rewritten, and connected apps keep working.
 - Disconnecting an app deletes its locked copy, so its key opens nothing.
 - Each encrypted item is tied to its brain and its id, so files cannot be swapped around unnoticed.
+- A sub-brain has its own random key. That key is stored only inside its owner's brain, locked with the owner's brain key. So the owner's password opens both, while an app connected to one cannot open the other.
 
 ### What happens when an AI app suggests a change
 
@@ -202,6 +204,7 @@ data/
     notes/<id>.enc     one encrypted file per note, with up to 10 older versions
     records/<id>.enc   numbers read from one statement or medical document
     pending/<id>.enc   suggestions waiting for approval
+  alex--1a2b3c4d/      a sub-brain of alex, laid out the same way
 ```
 
 `.gitignore` leaves out `data/` and `log/`, so your notes do not end up in Git.
@@ -211,7 +214,7 @@ data/
 - Search opens and reads every note each time. That keeps no readable index on disk, and suits a home-sized brain rather than a very large one.
 - It is one program with one live copy of the data. Two copies do not sync.
 - Signed-in sessions live in memory and end after 15 minutes without use, or when the app restarts.
-- Up to 12 brains, 50 connected apps for each brain, and 200 waiting suggestions.
+- Up to 12 brains, 3 open sub-brains in each, 50 connected apps for each brain, and 200 waiting suggestions.
 
 ## Install on one computer
 
@@ -281,6 +284,18 @@ Check scans and photos with care, because a misread digit looks like a real resu
 **Keep it at home with a local model.** On the computer that holds the brain, set `BRAIN_TOKEN` to a key that may suggest changes and `OLLAMA_MODEL` to your model, then run `node brain.js update finance` or `node brain.js update health`. The results always wait on Review. Small models make more mistakes, so look at whether each statement adds up.
 
 If an AI app was connected before version 2.3, it may not see the new tools until you reconnect it or refresh its tools. ChatGPT plans that only allow reading can answer questions from these pages but cannot process new documents.
+
+## Sub-brains
+
+Each brain can hold up to three sub-brains, for parts of your life you want to keep apart. Add one under **More > Sub-brains**, then switch with the menu at the top left.
+
+- A sub-brain is a full brain: it has its own notes, folders, search, map, Finance, Health, Review and bin.
+- It opens with your own password. It does not appear on the sign-in page, and other people in the home cannot see it.
+- Nothing is shared between your main brain and its sub-brains. Search, totals and links stay inside the one you are in.
+- AI apps connect to one brain at a time. An app connected to your main brain cannot see a sub-brain. To connect one, switch to it first, then choose **Connect AI**.
+- **Close** cuts off its connected apps and makes room for another. Nothing is deleted, and **Reopen** brings back the notes and the connections.
+
+Notes cannot yet be moved from one brain to another.
 
 ## Connect an AI app
 
@@ -374,7 +389,7 @@ Passwords, notes and existing keys keep working. Old keys keep the access they h
 ## Security
 
 - Notes, folder names, suggestions and access choices are encrypted with AES-256-GCM. Each brain has its own key, protected by its password (scrypt).
-- People's names, app names, dates and the number of notes are not encrypted.
+- People's names, app names, dates, the number of notes and the number of sub-brains are not encrypted. The names of sub-brains are.
 - If someone loses both the password and the recovery key, nobody can recover the notes.
 - A connection key works without the password, within the limits you set. Claude Desktop keeps it in its settings file. Disconnect it if a device is lost.
 - Whatever an AI app reads is sent to that app's provider, unless the model runs on your own computer. Pausing or disconnecting does not remove what it has already read.
