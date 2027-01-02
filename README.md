@@ -259,15 +259,17 @@ With an app that is allowed to save after your yes in the chat, step 3 is skippe
 
 - The AI only copies out the lines. Family Brain does the adding up, so totals cover every statement.
 - Opening balance plus transactions must equal the closing balance. If not, the AI is told to look again, and you see how much it is out by.
-- Overlapping statements are fine. A line on two statements of the same account is counted once, as long as the account has the same name on both.
+- Overlapping statements are fine. A line on two statements of the same account is counted once, as long as the bank and account have the same names on both.
 - Money moved between your own accounts, such as paying a card bill, is left out of spending and income.
 - A month that your statements do not fully cover is marked with *, and missing months are listed.
+- Choose a bank at the top to see its balance, spending, accounts and missing statements on their own. Two accounts with the same name at different banks stay apart.
 - Change a category with **Correct**, and the AI is shown your choice next time.
 - Currencies are never mixed or converted.
 
 **How the health trends work**
 
 - The normal range is the one printed on your report. Family Brain and the AI never supply one.
+- **Improved** counts results that are nearer to the printed range than your first reading was.
 - Each trend compares your last two readings with the latest printed range, such as "back in range" or "further from range". The same test in two different units is kept as two measurements.
 - It shows what your documents say. It is not medical advice.
 
