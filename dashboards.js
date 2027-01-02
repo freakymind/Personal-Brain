@@ -63,8 +63,6 @@ const mono=n=>E('span',{className:'mono','aria-hidden':'true',textContent:(n.mat
 const segs=(label,opts,val,f)=>E('div',{className:'seg',role:'group','aria-label':label},...opts.map(([v,t])=>E('button',{'aria-pressed':String(String(v)==String(val)),onclick:()=>f(v)},t)));
 const stat=(l,v,s)=>E('div',{},E('span',{textContent:l}),E('b',{textContent:v}),s?E('span',{textContent:s}):null);
 const wide=(c,e)=>{e.classList.add(c);return e};
-/* The button for the page you are on stays lit until another page replaces it. */
-new MutationObserver(()=>{const k=document.querySelector('.dash')?.dataset.kind;$('fin').classList.toggle('on',k=='finance');$('hea').classList.toggle('on',k=='health')}).observe($('page'),{childList:true});
 $('fin').onclick=()=>dashboard('finance');$('hea').onclick=()=>dashboard('health');
 const shell=(kind,period,...k)=>{const d=E('div',{className:'dash'},E('div',{className:'top'},E('h1',{textContent:KIND[kind].name}),period,E('button',{className:'go',onclick:()=>importPage(kind)},KIND[kind].add)),E('div',{id:'msg',className:'msg',role:'status',style:'min-height:0;margin:0'}),...k.filter(Boolean));d.dataset.kind=kind;$('page').replaceChildren(d)};
 
