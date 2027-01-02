@@ -271,6 +271,9 @@ With an app that is allowed to save after your yes in the chat, step 3 is skippe
 - The normal range is the one printed on your report. Family Brain and the AI never supply one.
 - **Improved** counts results that are nearer to the printed range than your first reading was.
 - Each trend compares your last two readings with the latest printed range, such as "back in range" or "further from range". The same test in two different units is kept as two measurements.
+- **What to do next** lists results outside their printed range, results in range but close to a limit, tests not measured for a year, medicines about to run out, and visits with no outcome written down. Each one opens the document it comes from. **Copy questions for the doctor** turns the list into questions.
+- **Health analysis** covers every document. It groups results by area, compares results before and after each medicine, and shows results that rose and fell together over at least five reports. None of this shows that one thing caused another.
+- The short line about what a test measures is general knowledge built into the app. It is not used to judge a result.
 - It shows what your documents say. It is not medical advice.
 
 Check scans and photos with care, because a misread digit looks like a real result.

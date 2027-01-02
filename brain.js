@@ -480,22 +480,62 @@ function financeSummary(b, q = {}, recs = records(b, 'finance')) {
 
 /* --- health trends --- */
 const off = (v, r) => r.low !== null && v < r.low ? r.low - v : r.high !== null && v > r.high ? v - r.high : 0, ranged = r => r.low !== null || r.high !== null;
+const daysOn = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10), long = m => !m.end || !m.start || m.end >= daysOn(m.start, 28);
+/* What to follow up. Facts from the documents only: every step names the document it comes from. */
+function healthSteps(results, meds, visits, today) {
+  const o = [], flat = t => ' ' + t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ', says = (v, name) => flat(`${v.reason} ${v.outcome}`).includes(flat(name)) || name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2 && !VAGUE.has(w)).some(w => flat(`${v.reason} ${v.outcome}`).includes(` ${w} `));
+  for (const r of results) {
+    const z = r.latest, nums = r.readings.filter(x => x.value !== null), p = nums[nums.length - 2], judged = r.readings.filter(x => x.place), old = z.date < daysOn(today, -365), base = { name: r.name, unit: r.unit, value: z.value, text: z.text, low: z.low, high: z.high, date: z.date, doc: z.doc, readings: nums.length };
+    if (z.place && z.place !== 'in range') { const v = visits.filter(v => v.date >= z.date && v.date < today && v.outcome && says(v, r.name)).sort((a, c) => c.date.localeCompare(a.date))[0]; o.push({ kind: 'out_of_range', ...base, place: z.place, times_out: judged.filter(x => x.place !== 'in range').length, times_checked: judged.length, over_a_year_old: old, ...(v ? { noted: { date: v.date, with: v.with, outcome: v.outcome, doc: v.doc } } : {}) }); continue; }
+    if (old && nums.length > 1) { o.push({ kind: 'not_measured_lately', ...base }); continue; }
+    if (z.place && p && z.value !== null && z.value !== p.value) { const lim = z.value > p.value ? z.high : z.low, width = z.low !== null && z.high !== null ? z.high - z.low : Math.abs(lim || 0); if (lim !== null && Math.abs(lim - z.value) <= width * .1) o.push({ kind: 'near_the_limit', ...base, before: p.value, before_date: p.date, limit: lim }); }
+  }
+  for (const m of meds) { const l = m.entries[0]; if (l.end && l.end >= today && l.end <= daysOn(today, 30) && long(l)) o.push({ kind: 'medicine_ends', name: m.name, dose: l.dose, date: l.end, doc: l.doc }); }
+  for (const v of visits) if (v.date < today && v.date >= daysOn(today, -90) && !v.outcome) o.push({ kind: 'no_outcome', name: v.with, reason: v.reason, date: v.date, doc: v.doc });
+  const order = ['out_of_range', 'near_the_limit', 'medicine_ends', 'not_measured_lately', 'no_outcome']; return o.sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind));
+}
+/* Words too common to tie a medicine or a visit to one test. */
+const VAGUE = new Set(['blood', 'test', 'tests', 'level', 'levels', 'high', 'low', 'total', 'serum', 'plasma', 'urine', 'count', 'rate', 'the', 'and', 'for', 'results', 'result', 'vitamin', 'acid', 'free']);
+/* Results before a medicine first appears in the documents, and the latest since. Short courses are left out. */
+function aroundMedicines(results, meds) {
+  return meds.map(m => {
+    const use = m.entries.filter(x => x.start && long(x)).sort((a, c) => a.start.localeCompare(c.start)); if (!use.length) return null;
+    const start = use[0].start, stop = use.some(x => !x.end) ? '9999' : daysOn(use.map(x => x.end).sort().pop(), 30), why = use.map(x => x.reason).join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3 && !VAGUE.has(w)), at = x => ({ date: x.date, value: x.value, doc: x.doc });
+    const rs = results.map(r => { const n = r.readings.filter(x => x.value !== null), b = n.filter(x => x.date <= start).pop(), z = n.filter(x => x.date > start && x.date <= stop).pop(); if (!b || !z) return null;
+      const g = ranged(z) ? off(b.value, z) - off(z.value, z) : 0; return { name: r.name, unit: r.unit, before: at(b), latest: at(z), change: +(z.value - b.value).toPrecision(6), against_range: g > 0 ? 'nearer' : g < 0 ? 'further' : ranged(z) && off(z.value, z) === 0 ? 'in range both times' : null, named_as_reason: why.some(w => r.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(w)) }; }).filter(Boolean).sort((a, c) => c.named_as_reason - a.named_as_reason);
+    return rs.length ? { name: m.name, first_seen: start, doses: use.filter((x, i) => !i || x.dose !== use[i - 1].dose).map(x => ({ dose: x.dose, start: x.start, doc: x.doc })), results: rs } : null;
+  }).filter(Boolean);
+}
+/* Results that rise and fall together across at least five shared dates, in groups so one shared drift is not listed as many pairs. */
+function movedTogether(results) {
+  const S = results.map(r => ({ r, m: new Map(r.readings.filter(x => x.value !== null).map(x => [x.date, x.value])) })).filter(x => x.m.size >= 5), links = S.map(() => new Map());
+  S.forEach((a, i) => { for (let j = i + 1; j < S.length; j++) {
+    const ds = [...a.m.keys()].filter(d => S[j].m.has(d)).sort(); if (ds.length < 5) continue; const x = ds.map(d => a.m.get(d)), y = ds.map(d => S[j].m.get(d)), avg = l => l.reduce((p, c) => p + c, 0) / l.length, mx = avg(x), my = avg(y), sum = f => x.reduce((p, _, k) => p + f(x[k] - mx, y[k] - my), 0), d = Math.sqrt(sum(u => u * u) * sum((u, v) => v * v)); if (!d) continue;
+    const c = sum((u, v) => u * v) / d, same = ds.slice(1).filter((_, k) => Math.sign(x[k + 1] - x[k]) * Math.sign(y[k + 1] - y[k]) === Math.sign(c)).length; if (Math.abs(c) >= .8 && same >= ds.length - 2) { const l = { way: Math.sign(c), dates: ds.length, c: Math.abs(c) }; links[i].set(j, l); links[j].set(i, l); } } });
+  const left = new Set(S.keys()), out = [];
+  for (;;) { const near = i => [...links[i].keys()].filter(j => left.has(j)), top = [...left].sort((a, c) => near(c).length - near(a).length)[0]; if (top === undefined || !near(top).length) return out;
+    const js = near(top); out.push({ shared_dates: Math.min(...js.map(j => links[top].get(j).dates)), weakest_correlation: +Math.min(...js.map(j => links[top].get(j).c)).toFixed(2), results: [top, ...js].map(i => ({ name: S[i].r.name, unit: S[i].r.unit, moves: i === top || links[top].get(i).way > 0 ? 'the same way' : 'the opposite way' })) }); [top, ...js].forEach(i => left.delete(i)); }
+}
 function healthSummary(b, q = {}, recs = records(b, 'health')) {
   const done = recs.filter(x => x.r && x.r.data), R = new Map(), meds = new Map(), visits = [], since = q.from || '0000', until = q.to || '9999';
   for (const { n, r } of done) {
-    for (const x of r.data.results) { if (x.date < since || x.date > until) continue; const k = x.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + '|' + x.unit.toLowerCase().replace(/\s/g, ''); if (!R.has(k)) R.set(k, { name: x.name, unit: x.unit, readings: [] });
+    for (const x of r.data.results) { const k = x.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + '|' + x.unit.toLowerCase().replace(/\s/g, ''); if (!R.has(k)) R.set(k, { name: x.name, unit: x.unit, readings: [] });
       const l = R.get(k).readings; if (!l.some(y => y.date === x.date && y.value === x.value && y.text === x.text)) l.push({ date: x.date, value: x.value, text: x.text, low: x.low, high: x.high, place: x.value === null || !ranged(x) ? null : off(x.value, x) === 0 ? 'in range' : x.low !== null && x.value < x.low ? 'below range' : 'above range', doc: n.id }); }
     for (const x of r.data.medicines) { const k = x.name.toLowerCase(); if (!meds.has(k)) meds.set(k, { name: x.name, entries: [] }); const l = meds.get(k).entries; if (!l.some(y => y.start === x.start && y.dose === x.dose)) l.push({ ...x, doc: n.id }); }
     for (const x of r.data.appointments) if (!visits.some(y => y.date === x.date && y.with === x.with && y.reason === x.reason)) visits.push({ ...x, doc: n.id });
   }
-  const results = [...R.values()].map(x => {
-    x.readings.sort((a, c) => a.date.localeCompare(c.date)); const nums = x.readings.filter(y => y.value !== null), last = x.readings[x.readings.length - 1], z = nums[nums.length - 1], y = nums[nums.length - 2]; let trend = null, change = null;
+  for (const x of R.values()) x.readings.sort((a, c) => a.date.localeCompare(c.date));
+  const shape = (from, to) => [...R.values()].map(x => ({ ...x, readings: x.readings.filter(y => y.date >= from && y.date <= to) })).filter(x => x.readings.length).map(x => {
+    const nums = x.readings.filter(y => y.value !== null), last = x.readings[x.readings.length - 1], z = nums[nums.length - 1], y = nums[nums.length - 2]; let trend = null, change = null;
     if (z && y && z === last) { change = { since: y.date, by: +(z.value - y.value).toPrecision(6) }; if (ranged(z)) { const a = off(y.value, z), c = off(z.value, z); trend = a && !c ? 'back in range' : !a && c ? 'now out of range' : a && c ? (c < a ? 'closer to range' : c > a ? 'further from range' : 'no change') : 'still in range'; } }
     return { ...x, latest: last, change, trend };
   }).sort((a, c) => ((c.latest.place || 'in range') !== 'in range') - ((a.latest.place || 'in range') !== 'in range') || c.readings.length - a.readings.length || a.name.localeCompare(c.name));
-  const today = now().slice(0, 10), newest = (a, c) => (c || '').localeCompare(a || '');
+  const today = now().slice(0, 10), newest = (a, c) => (c || '').localeCompare(a || ''), results = shape(since, until), whole = shape('0000', '9999');
+  const medicines = [...meds.values()].map(m => { m.entries.sort((a, c) => newest(a.start, c.start)); const l = m.entries[0]; return { ...m, finished: !!(l.end && l.end < today) }; }).sort((a, c) => newest(a.entries[0].start, c.entries[0].start));
+  const documents = done.map(({ n, r: { data: d } }) => ({ id: n.id, title: n.title, type: d.type, date: d.date || [...d.results, ...d.appointments].map(x => x.date).sort().pop() || null, provider: d.provider, summary: d.summary, results: d.results.length, out_of_range: d.results.filter(x => x.value !== null && off(x.value, x)).map(x => x.name), medicines: d.medicines.map(x => x.name), appointments: d.appointments.length })).sort((a, c) => newest(a.date, c.date));
   return { documents_counted: done.length, documents_not_read_yet: toRead(recs).length, waiting_for_approval: recs.filter(x => x.state === 'proposed').length, ranges_are: 'The normal range printed on each report. Trends compare the last two readings with the latest range. This is not medical advice.',
-    results, medicines: [...meds.values()].map(m => { m.entries.sort((a, c) => newest(a.start, c.start)); const l = m.entries[0]; return { ...m, finished: !!(l.end && l.end < today) }; }).sort((a, c) => newest(a.entries[0].start, c.entries[0].start)),
+    follow_up: healthSteps(whole, medicines, visits, today), around_medicines: aroundMedicines(whole, medicines), moved_together: movedTogether(whole), analysis_covers: 'Every document, whatever period was asked for. Results that change together, or after a medicine, do not show that one caused the other.',
+    results, medicines, documents,
     upcoming: visits.filter(v => v.date >= today).sort((a, c) => a.date.localeCompare(c.date)), past: visits.filter(v => v.date < today && v.date >= since).sort((a, c) => newest(a.date, c.date)) };
 }
 
@@ -532,7 +572,9 @@ const HOW = {
 2. Follow the rules, then make one save_health call for each document, with everything in it.
 3. Use the exact names and units in known_results when a result is already there, so the trend joins up. Keep the unit printed on the report if it differs.
 4. If a document holds no results, medicines or appointments, send nothing_to_read: true.
-5. When all are done, call health_summary and tell the owner in a few lines what was read and what changed. Do not diagnose. For anything out of range, suggest they ask their doctor.`
+5. When all are done, call health_summary and tell the owner in a few lines what was read and what changed. Do not diagnose. For anything out of range, suggest they ask their doctor.
+
+If the owner asks to review their health, go through follow_up first, then around_medicines and moved_together. Name the document behind each point, say that moving together is not a cause, and end with questions for their next appointment.`
 };
 function startUpdate(b, kind) {
   const recs = records(b, kind), l = toRead(recs), more = {};
@@ -620,7 +662,7 @@ const TOOLS = [
     folder: { type: 'string', description: 'For example Me, People, Work, Projects, Learning' }, tags: { type: 'array', items: { type: 'string' } },
     user_confirmed: { type: 'boolean', description: 'True only if the owner agreed to this change in the conversation' } }, required: ['title', 'content', 'user_confirmed'], additionalProperties: false } },
   { name: 'finance_summary', title: 'Finance summary', description: 'Exact totals from the owner\'s bank and card statements: money in, spending by month and category, top places, account balances and gaps. Use it for any question about money, because search only finds some statements. Moves between the owner\'s own accounts are left out.', inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'YYYY-MM-DD. Leave out for everything' }, to: { type: 'string', description: 'YYYY-MM-DD' }, bank: { type: 'string', description: 'Only this bank' }, account: { type: 'string', description: 'Only this account' }, currency: { type: 'string' }, text: { type: 'string', description: 'Only transactions with this word, such as a shop or category' } }, additionalProperties: false }, ro: true },
-  { name: 'health_summary', title: 'Health summary', description: 'Every test result over time with its printed normal range and how it changed, plus medicines and appointments.', inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'YYYY-MM-DD. Leave out for everything' }, to: { type: 'string', description: 'YYYY-MM-DD' } }, additionalProperties: false }, ro: true },
+  { name: 'health_summary', title: 'Health summary', description: 'Every test result over time with its printed normal range and how it changed, plus what to follow up, results before and after each medicine, results that moved together, appointments, and the document behind each one. Use it when the owner asks to review their health.', inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'YYYY-MM-DD. Leave out for everything' }, to: { type: 'string', description: 'YYYY-MM-DD' } }, additionalProperties: false }, ro: true },
   { name: 'update_finance', title: 'Update finance', description: 'Use when the owner says "update finance". Lists the statements that have not been read yet and how to read them.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, ro: true, writes: true },
   { name: 'update_health', title: 'Update health', description: 'Use when the owner says "update health". Lists the medical documents that have not been read yet and how to read them.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, ro: true, writes: true },
   { name: 'save_finance', title: 'Save a statement', description: 'Send the transactions of one account from one statement. Call update_finance first for the rules. The reply says whether they add up to the closing balance.', inputSchema: { type: 'object', properties: { document_id: { type: 'string' }, ...STATEMENT,
