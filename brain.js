@@ -4,7 +4,7 @@
    Needs Node.js 18+. No other packages. See README.md. */
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), crypto = require('crypto');
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const DATA = path.resolve(process.env.BRAIN_DATA || path.join(__dirname, 'data'));
 const HOST = process.env.BRAIN_HOST || '127.0.0.1';
 const PORT = Number(process.env.BRAIN_PORT || 7777);
@@ -704,8 +704,8 @@ const MEDICAL = { date: T('string', 'Date of the test, prescription or visit, YY
   appointments: rows({ date: T('string'), with: T('string'), reason: T('string'), outcome: T('string') }, ['date']) };
 const TOOLS = [
   { name: 'brain_overview', title: 'Brain overview', description: 'Start here. Returns the owner\'s profile, folders, recent notes and notes due for review.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, ro: true },
-  { name: 'search', title: 'Search the brain', description: 'Find notes by keyword. Returns ids to use with fetch.', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Keywords' } }, required: ['query'], additionalProperties: false }, ro: true },
-  { name: 'fetch', title: 'Read a note', description: 'Return one note by id. Long notes come in parts: if parts is more than 1, call again with part 2, 3 and so on.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, part: { type: 'integer', description: 'Which part, from 1' } }, required: ['id'], additionalProperties: false }, ro: true },
+  { name: 'search', title: 'Search the brain', description: 'Find notes by keyword. Returns ids to use with fetch.', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Keywords' } }, required: ['query'], additionalProperties: false }, outputSchema: { type: 'object', properties: { results: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' } }, required: ['id', 'title', 'url'] } } }, required: ['results'] }, ro: true },
+  { name: 'fetch', title: 'Read a note', description: 'Return one note by id. Long notes come in parts: if parts is more than 1, call again with part 2, 3 and so on.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, part: { type: 'integer', description: 'Which part, from 1' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' }, part: { type: 'integer' }, parts: { type: 'integer' }, metadata: { type: 'object' } }, required: ['id', 'title', 'text', 'url'] }, ro: true },
   { name: 'save_note', title: 'Save to the brain', description: 'Create, add to or replace a note. Ask the owner first and set user_confirmed to true only after they agree. Without it, or if the owner reviews every change, the text waits for their approval on the Review page and nothing is changed yet.', inputSchema: { type: 'object', properties: {
     title: { type: 'string', description: 'Title of the note. An existing title is updated.' }, content: { type: 'string', description: 'Markdown text' },
     mode: { type: 'string', enum: ['append', 'replace'], description: 'For an existing note: append adds to the end (default), replace rewrites it all. Fetch the note before replacing.' },
@@ -788,11 +788,16 @@ function hostKind(req) {
   if (!loop(HOST) && (lanIP(n) || /^[a-z0-9-]+(\.local)?$/.test(n))) return 'lan';   // also http://mynas:7777 and http://mynas.local:7777
   return null;               // blocks DNS-rebinding tricks
 }
+/* Gemini returns through Google's account-linking address, and may register the whole family of them at once, with a * at the end. */
+const isGoogle = h => /^oauth-redirect(-sandbox)?\.googleusercontent\.com$/.test(h);
+const sameReturn = (u, ru) => u === ru || (u.endsWith('/*') && isGoogle(new URL(u).hostname) && ru.startsWith(u.slice(0, -1)));
+const appName = u => { const h = new URL(u).hostname; return isGoogle(h) ? 'Gemini' : h === 'chatgpt.com' || h === 'platform.openai.com' ? 'ChatGPT' : /^claude\./.test(h) ? 'Claude' : 'AI app'; };
 /* Only the AI apps may receive a sign-in, so a stranger's link can't collect one. */
 function okRedirect(u) {
   try { const x = new URL(u);
     if (x.username || x.password || x.hash) return false;
     if (x.protocol === 'http:') return loop(x.hostname);
+    if (isGoogle(x.hostname)) return x.protocol === 'https:' && !x.port && /^\/[ra]\/(\*|[\w.~%-]+)$/.test(x.pathname);
     return x.protocol === 'https:' && !x.port && ['claude.ai', 'claude.com', 'chatgpt.com', 'platform.openai.com'].includes(x.hostname);
   } catch { return false; }
 }
@@ -829,7 +834,7 @@ async function route(req, res) {
 
   /* --- MCP and sign-in for AI apps --- */
   if (p === '/mcp') {
-    if (origin && origin !== root && !okRedirect(origin + '/')) throw new Err(403, 'Origin not allowed');
+    if (origin && origin !== root && origin !== 'https://gemini.google.com' && !okRedirect(origin + '/')) throw new Err(403, 'Origin not allowed');
     const b = bearer(req);
     if (!b || (only && b.id !== only.id)) return send(res, 401, { error: 'invalid_token' }, { 'WWW-Authenticate': `Bearer resource_metadata="${root}/.well-known/oauth-protected-resource${link}/mcp"` });
     if (M !== 'POST') return send(res, 405, { error: 'Use POST' }, { Allow: 'POST' });
@@ -841,10 +846,10 @@ async function route(req, res) {
   if (M === 'GET' && /^\/\.well-known\/oauth-protected-resource(\/mcp)?$/.test(p)) return send(res, 200, { resource: base + '/mcp', authorization_servers: [base], bearer_methods_supported: ['header'], scopes_supported: ['brain'] });
   if (M === 'GET' && p === '/.well-known/oauth-authorization-server') return send(res, 200, { issuer: base, authorization_endpoint: base + '/authorize', token_endpoint: base + '/token', registration_endpoint: base + '/register', response_types_supported: ['code'], grant_types_supported: ['authorization_code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: ['brain'] });
   if (M === 'POST' && p === '/register') {
-    const r = parse(await body(req)), u = r.redirect_uris;
-    if (!Array.isArray(u) || !u.length || u.length > 10 || !u.every(x => typeof x === 'string' && x.length < 500 && okRedirect(x))) return send(res, 400, { error: 'invalid_redirect_uri' });
+    const r = parse(await body(req)), u = Array.isArray(r.redirect_uris) ? r.redirect_uris.filter(x => !/^https:\/\/oauth-redirect-test\.googleusercontent\.com\//.test(x)) : null;      // Google's test address is never used for real sign-ins
+    if (!u || !u.length || u.length > 10 || !u.every(x => typeof x === 'string' && x.length < 500 && okRedirect(x))) return send(res, 400, { error: 'invalid_redirect_uri' });
     const all = readClients(), k = Object.keys(all); if (k.length >= 200) delete all[k[0]];
-    const id = 'c' + rid(12); all[id] = { name: String(r.client_name || 'AI app').slice(0, 60), redirect_uris: u };
+    const id = 'c' + rid(12); all[id] = { name: String(r.client_name || appName(u[0])).slice(0, 60), redirect_uris: u };
     fs.mkdirSync(DATA, { recursive: true }); writeAtomic(CLIENTS(), Buffer.from(JSON.stringify(all)));
     return send(res, 201, { client_id: id, client_name: all[id].name, redirect_uris: u, grant_types: ['authorization_code'], response_types: ['code'], token_endpoint_auth_method: 'none' });
   }
@@ -852,24 +857,26 @@ async function route(req, res) {
     const q = M === 'GET' ? url.searchParams : new URLSearchParams(await body(req));
     const c = readClients()[q.get('client_id')], ru = q.get('redirect_uri');
     const local = u => { try { const x = new URL(u); return x.protocol === 'http:' && loop(x.hostname) ? x.hostname + x.pathname : u; } catch { return u; } };
-    if (!c || !c.redirect_uris.some(u => u === ru || local(u) === local(ru)) || !okRedirect(ru)) throw new Err(400, 'Unknown app or return address');
+    if (!c || !c.redirect_uris.some(u => sameReturn(u, ru) || local(u) === local(ru)) || !okRedirect(ru) || ru.includes('*')) throw new Err(400, 'Unknown app or return address');
     if (q.get('response_type') !== 'code' || q.get('code_challenge_method') !== 'S256' || !/^[\w-]{43}$/.test(q.get('code_challenge') || '')) throw new Err(400, 'Unsupported sign-in request');
     const target = new URL(ru); let msg = '';
     if (M === 'POST') {
       try {
         const want = only ? only.id : q.get('brain') || '', root = await unlock(rootOf(want), q.get('password'), kind === 'public' ? 'web:' : ''), b = isSub(want) ? openSub(root, want) : root;
         const code = rid(32);
-        codes.set(code, { b, acl: cleanAcl({ mode: q.get('mode') || 'read', scope: q.get('see') === 'all' ? null : {} }), client: q.get('client_id'), ru, cc: q.get('code_challenge'), label: `${c.name} (${target.hostname})`.slice(0, 60), exp: Date.now() + 120e3 });
+        codes.set(code, { b, acl: cleanAcl({ mode: q.get('mode') || 'read', scope: q.get('see') === 'all' ? null : {} }), client: q.get('client_id'), ru, cc: q.get('code_challenge'), label: `${c.name} (${isGoogle(target.hostname) ? 'Google' : target.hostname})`.slice(0, 60), exp: Date.now() + 120e3 });
         target.searchParams.set('code', code); if (q.get('state')) target.searchParams.set('state', q.get('state')); target.searchParams.set('iss', base);
-        res.writeHead(303, { Location: target.href, ...HEAD }); return res.end();
+        res.writeHead(302, { Location: target.href, ...HEAD }); return res.end();
       } catch (e) { if (!e.status) throw e; msg = e.message; }
     }
     const hid = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'].filter(k => q.get(k)).map(k => `<input type="hidden" name="${k}" value="${esc(q.get(k))}">`).join('');
     return html(res, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect to a brain</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#f3f5f2;color:#1d2a24;display:grid;place-items:center;min-height:100vh;margin:0}form{background:#fff;padding:28px;border-radius:12px;width:min(360px,80vw);border:1px solid #d5ddd7}h1{font-size:20px;margin:0 0 8px}label{display:block;margin:14px 0 4px}select,input[type=password]{width:100%;box-sizing:border-box;padding:10px;font:inherit;border:1px solid #9fb0a6;border-radius:8px}button{margin-top:18px;width:100%;padding:11px;font:inherit;border:0;border-radius:8px;background:#1f6b4a;color:#fff}.e{color:#a3261b}</style><form method="post" action="${link}/authorize"><h1>Connect ${esc(c.name)}</h1><p>You return to <b>${esc(target.hostname)}</b>.</p>${msg ? `<p class="e" role="alert">${esc(msg)}</p>` : ''}${hid}${only ? `<p>Brain: <b>${esc(only.name)}</b></p>` : '<label for="b">Brain</label><select id="b" name="brain">'}${only ? '' : people().filter(x => isSetUp(x.id)).map(x => `<option value="${x.id}"${q.get('brain') === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('') + '</select>'}<label for="p">Brain password</label><input id="p" type="password" name="password" autocomplete="current-password" required><label for="s">What it can see</label><select id="s" name="see"><option value="none">Nothing until I choose it under Connect AI</option><option value="all">My whole brain</option></select><label for="m">What it can change</label><select id="m" name="mode"><option value="suggest">Suggest changes, and I approve each one</option><option value="read">Nothing</option><option value="save">Save after I say yes in the chat</option></select><button>Connect</button></form></html>`,
-      `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${target.origin}; frame-ancestors 'none'; base-uri 'none'`, msg ? 401 : 200);
+      `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${target.origin}${isGoogle(target.hostname) ? ' https://*.google.com https://*.googleusercontent.com' : ''}; frame-ancestors 'none'; base-uri 'none'`, msg ? 401 : 200);
   }
   if (M === 'POST' && p === '/token') {
     const q = new URLSearchParams(await body(req)), c = codes.get(q.get('code')); codes.delete(q.get('code'));
+    /* Gemini may put the client id in a Basic header. There is no secret to check: the one-time code and its verifier are the proof. */
+    const basic = /^Basic ([A-Za-z0-9+/=]+)$/i.exec(req.headers.authorization || ''); if (basic && !q.get('client_id')) q.set('client_id', Buffer.from(basic[1], 'base64').toString('utf8').split(':')[0]);
     const good = c && (!only || c.b.id === only.id) && Date.now() < c.exp && q.get('grant_type') === 'authorization_code' && q.get('client_id') === c.client && q.get('redirect_uri') === c.ru && sha(q.get('code_verifier') || '').toString('base64url') === c.cc;
     if (!good) return send(res, 400, { error: 'invalid_grant' });
     return send(res, 200, { access_token: addConnection(c.b, c.label, c.acl).token, token_type: 'Bearer', scope: 'brain' });

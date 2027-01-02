@@ -13,9 +13,9 @@ Private notes for each person in a home, kept on your own computer or NAS. Each 
 - **Health:** your test reports, prescriptions and appointments become trends against the range printed on each report
 - **Sub-brains:** up to three separate brains inside each brain, for example for a business or a parent's care
 - **Connect AI:** Claude Desktop and other apps that support MCP, plus a REST API
-- **Web links:** an optional private link for each brain, for Claude on the web and phone
+- **Web links:** an optional private link for each brain, for Claude, ChatGPT and Gemini. Connect once, with nothing to copy into chats
 - **You decide:** choose the folders or notes each app sees, approve its changes, or pause it
-- **Copy for ChatGPT:** choose notes and copy them as text, for apps that cannot connect
+- **Copy notes as text:** for apps that cannot connect, at the bottom of **Connect AI**
 
 It needs Node.js 20 or later and nothing else.
 
@@ -283,7 +283,7 @@ Check scans and photos with care, because a misread digit looks like a real resu
 
 **Keep it at home with a local model.** On the computer that holds the brain, set `BRAIN_TOKEN` to a key that may suggest changes and `OLLAMA_MODEL` to your model, then run `node brain.js update finance` or `node brain.js update health`. The results always wait on Review. Small models make more mistakes, so look at whether each statement adds up.
 
-If an AI app was connected before version 2.3, it may not see the new tools until you reconnect it or refresh its tools. ChatGPT plans that only allow reading can answer questions from these pages but cannot process new documents.
+If an AI app was connected before version 2.3, it may not see the new tools until you reconnect it or refresh its tools. Plans that only allow reading can answer questions from these pages but cannot process new documents.
 
 ## Sub-brains
 
@@ -334,15 +334,15 @@ ChatGPT uses the same private web link as Claude on the web. OpenAI changes thes
 
 **What you need**
 
-- A plan that allows custom MCP servers. OpenAI's help page lists Pro (reading only), Business and Enterprise/Edu (reading and writing). Its pages disagree about Plus, so check whether you have the option in step 3. In a Business workspace, only an admin or owner can add it.
+- A plan that allows custom MCP servers. OpenAI's [pricing page](https://chatgpt.com/pricing) lists developer mode for Plus and Pro, while its help page names only Pro (reading only), Business and Enterprise/Edu (reading and writing). On Plus, check whether you have the option in step 3, and whether it may save. In a Business workspace, only an admin or owner can add it.
 - A computer. ChatGPT supports this on its website, not in the phone app.
 - The public address from [Claude on the web and phone](#claude-on-the-web-and-phone), steps 1 to 4. The computer or NAS that runs the brain must be on.
 
 **Add it**
 
-1. In Family Brain, open **Connect AI** and choose **Copy link**. It looks like `https://YOUR-ADDRESS.ts.net/b/alex-.../mcp`.
+1. In Family Brain, open **Connect AI**, choose **ChatGPT**, then **Copy link**. It looks like `https://YOUR-ADDRESS.ts.net/b/alex-.../mcp`.
 2. Open https://chatgpt.com/plugins.
-3. Select **+**, then **Add custom MCP server**. If it is missing, look for **Developer mode** in ChatGPT's settings, turn it on and come back.
+3. Select **+**, then **Add custom MCP server**. If it is missing, your plan or workspace does not offer it.
 4. Type a name, such as `My brain`. Under **Connection**, paste the link as the server URL.
 5. For authentication, choose **OAuth**. If it asks for a client ID or secret, leave them empty, because Family Brain registers ChatGPT by itself.
 6. Tick **I understand and want to continue**, then select **Create as a plugin** and install it.
@@ -364,7 +364,29 @@ Start a new chat, type `@`, pick `My brain`, and ask something like "What am I w
 | It cannot save | Your plan may only allow reading, or the access is set to **Nothing** |
 | It worked before, and now asks you to sign in | Someone chose **Make a new link** or **Disconnect**. Add it again |
 
-If your plan has no custom MCP option, choose **Copy for ChatGPT** in Family Brain, tick your notes and paste the text into a chat. That works on every plan, including the phone app.
+If your plan has no custom MCP option, choose **Copy notes as text** at the bottom of **Connect AI**, tick your notes and paste the text into a chat. That works on every plan, including the phone app.
+
+### Gemini
+
+The Gemini app can use the same private web link. These steps follow [Google's help page](https://support.google.com/gemini/answer/17209137) as of December 2026, and have not been tried with a live Gemini account.
+
+**What you need**
+
+- A personal Google account, not a work or school one. Google lists custom apps for people aged 18 or over in the US, in English, with History turned on. Some people elsewhere report having the option, so check step 2.
+- The public address from [Claude on the web and phone](#claude-on-the-web-and-phone), steps 1 to 4.
+- Family Brain 2.5.0 or later. Earlier versions refuse Google's return address.
+
+**Add it**
+
+1. In Family Brain, open **Connect AI**, choose **Gemini**, then **Copy link**.
+2. On a computer, open https://gemini.google.com, then **Settings > Connected Apps**. It may be inside **Personal Intelligence**. Under **Custom apps**, choose **Add a custom app**.
+3. Paste the link and choose **Next**. Leave **Advanced features** alone, because Family Brain registers Gemini by itself.
+4. On the Family Brain sign-in page, type your brain password and choose what Gemini can see and change.
+5. Back in **Connect AI**, choose **Change** next to Gemini and tick what it may read, unless you gave it the whole brain.
+
+Type `@` in Gemini and pick your brain. It then works in the Gemini phone app too. Gemini asks you to confirm before it saves anything.
+
+**If Gemini has no Custom apps**, use [Google Antigravity](https://antigravity.google), Google's desktop app, instead. Make a key under **Connect AI > Add an app on a computer**, and put the settings it shows in `~/.gemini/config/mcp_config.json`.
 
 Microsoft Copilot is not supported.
 
