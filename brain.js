@@ -423,11 +423,9 @@ const monthsFrom = (a, z) => { const o = []; for (let m = a; m <= z && o.length 
 const lastDay = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10), plusDay = d => new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10);
 /* A monthly and a three-month statement can hold the same lines. For each account, day and amount, count the most that any one document shows. */
 function gather(recs) {
-  const acc = new Map(), named = {}; let repeated = 0;
-  /* A statement with no bank joins the account of that name, if only one bank has one. */
-  const nk = s => (s.account + '|' + s.currency).toLowerCase(); for (const { r } of recs) for (const s of (r && r.data && r.data.statements) || []) if (s.bank) (named[nk(s)] ??= new Map()).set(s.bank.toLowerCase(), s.bank);
+  const acc = new Map(); let repeated = 0;
   for (const { n, r } of recs) for (const s of (r && r.data && r.data.statements) || []) {
-    const known = named[nk(s)], bank = s.bank || (known && known.size === 1 ? [...known.values()][0] : ''), key = [bank, s.account, s.currency].join('|').toLowerCase(); if (!acc.has(key)) acc.set(key, { bank: bank || s.account, name: s.account, currency: s.currency, type: s.type, docs: [], rows: new Map(), spans: [], balances: new Map() });
+    const key = [s.bank || '', s.account, s.currency].join('|').toLowerCase(); if (!acc.has(key)) acc.set(key, { bank: s.bank || s.account, unnamed: !s.bank, name: s.account, currency: s.currency, type: s.type, docs: [], rows: new Map(), spans: [], balances: new Map() });
     const a = acc.get(key), mine = new Map(); a.docs.push(n.id);
     if (s.from && s.to) a.spans.push([s.from, s.to]);
     if (s.from && s.opening !== null) { const d = new Date(Date.parse(s.from) - 864e5).toISOString().slice(0, 10); if (!a.balances.has(d)) a.balances.set(d, s.opening); }
@@ -476,7 +474,7 @@ function financeSummary(b, q = {}, recs = records(b, 'finance')) {
     categories: [...C.values()].sort((x, y) => y.total - x.total).map(c => ({ name: c.name, total: p(c.total), by_month: months.map(m => p(c.by[m] || 0)) })),
     top_places: [...S.values()].filter(x => x.total > 0).sort((x, y) => y.total - x.total).slice(0, 10).map(x => ({ ...x, total: p(x.total) })),
     accounts: mine.map(a => { const bal = sorted(a).map(([date, v]) => ({ date, balance: p(v) })), ms = a.spans.length ? monthsFrom(a.spans[0][0].slice(0, 7), span[span.length - 1] || a.spans[a.spans.length - 1][1].slice(0, 7)) : [];
-      return { bank: a.bank, name: a.name, type: a.type, documents: a.docs.length, from: a.spans.length ? a.spans[0][0] : null, to: a.spans.length ? a.spans[a.spans.length - 1][1] : null, balances: bal, latest_balance: bal.length ? bal[bal.length - 1] : null, balance_means: owes(a.type) ? 'owed' : 'held', months_missing: ms.filter(m => !a.covers(m) && !a.spans.some(([f, t]) => f <= lastDay(m) && t >= m + '-01')) }; }),
+      return { bank: a.bank, bank_not_named: a.unnamed, name: a.name, type: a.type, documents: a.docs.length, from: a.spans.length ? a.spans[0][0] : null, to: a.spans.length ? a.spans[a.spans.length - 1][1] : null, balances: bal, latest_balance: bal.length ? bal[bal.length - 1] : null, balance_means: owes(a.type) ? 'owed' : 'held', months_missing: ms.filter(m => !a.covers(m) && !a.spans.some(([f, t]) => f <= lastDay(m) && t >= m + '-01')) }; }),
     does_not_add_up: done.filter(x => checks('finance', x.r.data).some(c => c.adds_up === false)).map(x => ({ id: x.n.id, title: x.n.title })), transactions: tx.map(t => ({ ...t, amount: p(t.amount) })) };
 }
 
