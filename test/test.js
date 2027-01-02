@@ -3,7 +3,7 @@
 const { spawn, spawnSync } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), assert = require('assert');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brain-')), port = 17777, U = `http://localhost:${port}`, PUB = 'brain.example.test';
 const env = { ...process.env, BRAIN_DATA: dir, BRAIN_PORT: String(port), BRAIN_PUBLIC_URL: 'https://' + PUB, BRAIN_PEOPLE: '' }, js = path.join(__dirname, '..', 'brain.js');
-let n = 0; const t = async (name, f) => { await f(); n++; console.log('ok', name); };
+let n = 0, subAt; const t = async (name, f) => { await f(); n++; console.log('ok', name); };
 const call = (m, p, b, h = {}) => new Promise((ok, no) => { const data = b ? (typeof b === 'string' ? b : JSON.stringify(b)) : ''; const r = http.request(U + p, { method: m, headers: { ...(b ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}), ...h } }, x => { let s = ''; x.on('data', c => s += c); x.on('end', () => { let j; try { j = JSON.parse(s); } catch {} ok({ s: x.statusCode, h: x.headers, t: s, j }); }); }); r.on('error', no); r.end(data); });
 const rpc = (tok, method, params, h) => call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params }, { Authorization: 'Bearer ' + tok, ...h });
 const tool = async (tok, name, a) => (await rpc(tok, 'tools/call', { name, arguments: a })).j.result;
@@ -141,6 +141,29 @@ const tool = async (tok, name, a) => (await rpc(tok, 'tools/call', { name, argum
       assert.ok(!k.around_medicines.some(x => x.name === 'Short course')); assert.deepEqual(k.around_medicines.find(x => x.name === 'Alphamed').results.filter(x => x.named_as_reason).map(x => x.name), ['Alpha']); assert.ok(k.follow_up.some(x => x.kind === 'not_measured_lately' && x.name === 'Alpha')); assert.equal(k.follow_up.find(x => x.name === 'Ferritin').noted.doc, c);
       for (const d of more) await call('DELETE', '/api/notes/' + d, {}, ck.alex); });
     await t('due notes are listed', async () => { await call('PUT', '/api/notes/' + id, { reviewDays: 0 }, ck.alex); assert.equal((await call('GET', '/api/notes', null, ck.alex)).j.due.length, 0); });
+    await t('sub-brains: three per brain, each sealed off, with names kept encrypted', async () => {
+      const add = (name, h = ck.alex) => call('POST', '/api/subs', { name }, h), A = (await add('Workshop')).j, at = { ...ck.alex, 'X-Brain': A.id }; assert.match(A.id, /^alex--[0-9a-f]{8}$/);
+      assert.equal((await add('workshop')).s, 409); const B = (await add('Allotment')).j, C = (await add('Choir')).j; assert.equal((await add('Fourth')).s, 409); assert.equal((await add('Workshop', ck.maya)).s, 201);
+      const n = (await call('POST', '/api/notes', { title: 'Lathe', content: 'chiselword' }, at)).j, hits = async h => (await call('GET', '/api/search?q=chiselword', null, h)).j.results.length;
+      assert.equal(await hits(at), 1); assert.equal(await hits(ck.alex), 0); assert.equal(await hits({ ...ck.alex, 'X-Brain': B.id }), 0); assert.equal((await call('GET', '/api/notes/' + n.id, null, ck.alex)).s, 404);
+      assert.equal((await call('GET', '/api/notes', null, { ...ck.maya, 'X-Brain': A.id })).s, 404); assert.equal((await call('GET', '/api/me', null, { ...ck.alex, 'X-Brain': 'maya' })).s, 404);
+      /* connections stay inside one brain */
+      const k = (await call('POST', '/api/connections', { label: 'Sub', mode: 'save' }, at)).j.token, T = { Authorization: 'Bearer ' + k }; assert.ok(k.startsWith(`fb.${A.id}.`)); assert.equal(await hits(T), 1); assert.equal(await hits({ ...T, 'X-Brain': 'alex' }), 1);
+      assert.equal(await hits({ Authorization: 'Bearer ' + tok, 'X-Brain': A.id }), 0); assert.equal((await call('GET', '/api/subs', null, T)).s, 404); assert.equal((await add('x', T)).s, 404);
+      const o = (await tool(k, 'brain_overview')).structuredContent; assert.equal(o.owner, 'Alex'); assert.equal(o.sub_brain, 'Workshop'); assert.match((await rpc(k, 'initialize', {})).j.result.instructions, /"Workshop", a separate part of Alex's/);
+      /* no password of its own, and never on the sign-in page */
+      for (const [p, b] of [['setup', { password: 'x'.repeat(20) }], ['unlock', { password: P.alex }], ['recover', { recovery: rec, password: 'x'.repeat(20) }]]) { assert.equal((await call('POST', '/api/' + p, { brain: A.id, ...b })).s, 404, p); assert.equal((await call('POST', '/api/' + p, { brain: 'alex--00000000', ...b })).s >= 400, true); }
+      assert.ok(!(await call('GET', '/api/brains')).t.includes('--')); for (const f of ['vault.json', path.join('..', 'alex', 'vault.json')]) assert.ok(!fs.readFileSync(path.join(dir, A.id, f), 'utf8').includes('Workshop'));
+      /* its own web link opens it with the owner's password */
+      const link = new URL((await call('GET', '/api/connections', null, at)).j.webLink), L2 = link.pathname.replace(/\/mcp$/, ''), ver = 'v'.repeat(50), ru = 'https://claude.ai/api/mcp/auth_callback', F = { Host: PUB, 'Content-Type': 'application/x-www-form-urlencoded' };
+      const cid = (await call('POST', L2 + '/register', { client_name: 'Claude', redirect_uris: [ru] }, { Host: PUB })).j.client_id, q = { client_id: cid, redirect_uri: ru, response_type: 'code', code_challenge: crypto.createHash('sha256').update(ver).digest('base64url'), code_challenge_method: 'S256' };
+      const pg = await call('GET', L2 + '/authorize?' + new URLSearchParams(q), null, { Host: PUB }); assert.match(pg.t, /a sub-brain of Alex/); assert.ok(!pg.t.includes('Workshop'));
+      const r = await call('POST', L2 + '/authorize', new URLSearchParams({ ...q, password: P.alex, mode: 'read', see: 'all' }).toString(), F), g = await call('POST', L2 + '/token', new URLSearchParams({ grant_type: 'authorization_code', code: new URL(r.h.location).searchParams.get('code'), client_id: cid, redirect_uri: ru, code_verifier: ver }).toString(), F);
+      const web = () => call('POST', L2 + '/mcp', { jsonrpc: '2.0', id: 1, method: 'ping' }, { Host: PUB, Authorization: 'Bearer ' + g.j.access_token }); assert.equal((await web()).s, 200);
+      /* closing keeps the notes but shuts every door; reopening needs room */
+      const set = (id, d) => call('PUT', '/api/subs/' + id, d, ck.alex); assert.equal((await set(A.id, { closed: true })).s, 200); assert.equal((await rpc(k, 'ping')).s, 401); assert.equal((await web()).s, 404); assert.equal((await call('GET', '/api/notes', null, at)).s, 409);
+      const D = (await add('Fourth')).j; assert.equal((await set(A.id, { closed: false })).s, 409); await set(D.id, { closed: true }); assert.equal((await set(A.id, { closed: false, name: 'Shed' })).s, 200); assert.equal(await hits(at), 1); assert.equal((await rpc(k, 'ping')).s, 200);
+      const l = (await call('GET', '/api/subs', null, at)).j; assert.equal(l.main.id, 'alex'); assert.deepEqual(l.subs.map(x => [x.name, !!x.closed]), [['Shed', false], ['Allotment', false], ['Choir', false], ['Fourth', true]]); assert.equal(l.subs[0].notes, 2); subAt = at; });
     await t('OAuth: full sign-in, code used once, wrong verifier and return address refused', async () => {
       const L = new URL((await call('GET', '/api/connections', null, ck.alex)).j.webLink).pathname.replace(/\/mcp$/, ''), M = new URL((await call('GET', '/api/connections', null, ck.maya)).j.webLink).pathname.replace(/\/mcp$/, ''); assert.match(L, /^\/b\/alex-[0-9a-f]{20}$/);
       assert.equal((await call('POST', L.slice(0, -1) + 'x/mcp', {}, { Host: PUB })).s, 404); assert.equal((await call('GET', L + '/api/brains', null, { Host: PUB })).s, 404);
@@ -161,7 +184,7 @@ const tool = async (tok, name, a) => (await rpc(tok, 'tools/call', { name, argum
       await call('POST', '/api/weblink', {}, ck.alex); assert.equal((await call('POST', L + '/mcp', ping, A)).s, 404); assert.equal((await call('POST', '/api/weblink', {}, { Authorization: 'Bearer ' + g.j.access_token })).s, 404); });
     await t('password change, recovery key, and lockout after 5 misses', async () => {
       assert.equal((await call('POST', '/api/password', { current: P.alex, password: 'brand new password' }, ck.alex)).s, 200); assert.equal((await rpc(tok, 'ping')).s, 200);
-      assert.equal((await call('POST', '/api/unlock', { brain: 'alex', password: P.alex })).s, 401); assert.equal((await call('POST', '/api/recover', { brain: 'alex', recovery: rec, password: 'recovered password' })).s, 200); assert.equal((await call('POST', '/api/unlock', { brain: 'alex', password: 'recovered password' })).s, 200);
+      assert.equal((await call('POST', '/api/unlock', { brain: 'alex', password: P.alex })).s, 401); assert.equal((await call('GET', '/api/search?q=chiselword', null, subAt)).j.results.length, 1); assert.equal((await call('POST', '/api/recover', { brain: 'alex', recovery: rec, password: 'recovered password' })).s, 200); assert.equal((await call('POST', '/api/unlock', { brain: 'alex', password: 'recovered password' })).s, 200);
       for (let i = 0; i < 5; i++) await call('POST', '/api/unlock', { brain: 'maya', password: 'no' }); assert.equal((await call('POST', '/api/unlock', { brain: 'maya', password: P.maya })).s, 429); });
     await t('command line: local model and Obsidian export', async () => {
       let got; const o = http.createServer((q, r) => { let s = ''; q.on('data', c => s += c); q.on('end', () => { got = JSON.parse(s); r.end(JSON.stringify({ message: { content: 'local answer' } })); }); }); await new Promise(r => o.listen(17778, '127.0.0.1', r));
